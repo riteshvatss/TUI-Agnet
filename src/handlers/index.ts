@@ -1,51 +1,81 @@
-import {providersPath} from "../utils/constants";
-import type {Message,Provider} from  "../utils/types";
-import { Gemini } from "./gemini";
-import {existsSync,readFileSync,writeFileSync} from "fs";
-import {toolSchemas} from "../utils/tools/tool-util";
-import { getSystemPrompt } from "../utils/system-prompt";
-import { tools } from "../utils/tools/defination";
-import dotenv from "dotenv";
+import { createAnthropicProvider } from "./anthropic.js";
+import { createGeminiProvider } from "./gemini.js";
+
+import type { ModelInfo, Provider } from "./types.js";
 
 
-dotenv.config;
+export const MODELS: ModelInfo[] = [
 
-export async function addModelsByProvider(provider:Provider) {
+	{
+		id: "claude-sonnet-5",
+		name: "Claude Sonnet 5",
+		provider: "anthropic",
+		contextWindow: 1_000_000,
+		maxOutputTokens: 128_000,
+	},
+	{
+		id: "claude-haiku-4-5",
+		name: "Claude Haiku 4.5",
+		provider: "anthropic",
+		contextWindow: 200_000,
+		maxOutputTokens: 64_000,
+	},
 
-    if(provider.name==="gemini"){
-        const gemini=new Gemini(provider.apiKey);
-        const modelsPage=await gemini.getModels();
-        const modelsNames=modelsPage.page.map(model=>model.name).filter((name)=>name!=undefined);
-        const models=modelsNames.map((name)=>{
-            return {name}
-        })
+	{
+		id: "gemini-2.5-pro",
+		name: "Gemini 2.5 Pro",
+		provider: "gemini",
+		contextWindow: 1_048_576,
+		maxOutputTokens: 65536,
+	},
+	{
+		id: "gemini-2.5-flash",
+		name: "Gemini 2.5 Flash",
+		provider: "gemini",
+		contextWindow: 1_048_576,
+		maxOutputTokens: 65536,
+	},
+	{
+		id: "gemini-2.0-flash",
+		name: "Gemini 2.0 Flash",
+		provider: "gemini",
+		contextWindow: 1_048_576,
+		maxOutputTokens: 8192,
+	},
+	
+];
 
-        let providers:Provider[]=[];
+export function createProvider(providerName: string, apiKey: string): Provider {
+	switch (providerName) {
+		case "anthropic":
+			return createAnthropicProvider(apiKey);
+		case "gemini":
+			return createGeminiProvider(apiKey);
+		default:
+			throw new Error(`Unknown provider: "${providerName}". Available: anthropic, gemini, groq`);
+	}
+}
 
-        const ProviderFileExists=existsSync(providersPath);
+export function getModelInfo(modelId: string): ModelInfo | undefined {
+	return MODELS.find((m) => m.id === modelId);
+}
 
-        if(providersPath){
-            const response=readFileSync(providersPath,"utf8");
-            providers=JSON.parse(response);
-            const provider=providers.find((p)=>p.name==="gemini");
-            if(!provider) return;
-            provider.models=models;
-            const newProviders=[..providers.filter(p=>p.name===provider.name),provider];
-            writeFileSync(providersPath,JSON.stringify(newProviders));
-        }
-
-
-    }
-    
+export function getProviderModels(providerName: string): ModelInfo[] {
+	return MODELS.filter((m) => m.provider === providerName);
 }
 
 
-export async function sendMessage(prompt:string,memory:Message,dir?:string){
-    const gemini=new Gemini(process.env.API_key);
+const DEFAULT_MODELS: Record<string, string> = {
+	anthropic: "claude-sonnet-5",
+	gemini: "gemini-2.5-flash",
+	
+};
 
-        const response = await gemini.generateContent(
-        `${memory.length && `Memory:${JSON.stringify(memory)}, `}System Prompt:${getSystemPrompt(dir)} User Prompt:${prompt}`,
-        { tools: toolSchemas },
-    );
-    return response;
+export function getDefaultModel(providerName: string): string {
+	const preferred = DEFAULT_MODELS[providerName];
+	if (preferred) return preferred;
+
+	const models = getProviderModels(providerName);
+	if (models.length === 0) throw new Error(`No models for provider: ${providerName}`);
+	return models[0]!.id;
 }
